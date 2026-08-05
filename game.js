@@ -310,7 +310,11 @@ function renderTitle() {
 }
 $("muteBtn").onclick = () => { DB.meta.mute = !DB.meta.mute; save(); $("muteBtn").textContent = DB.meta.mute ? "🔇" : "🔊"; };
 $("btnNew").onclick = () => { sfx.tap(); if (DB.run && !confirm("いまのアイドルのデータは消えます。よろしいですか？")) return; renderCreate(); };
-$("btnCont").onclick = () => { sfx.tap(); G = DB.run; renderMain(); };
+$("btnCont").onclick = () => {
+  sfx.tap(); G = DB.run;
+  G.jissenOK = G.jissenOK || 0; G.jissenDone = G.jissenDone || [];
+  renderMain();
+};
 $("btnDrill").onclick = () => { sfx.tap(); openDrill(); };
 $("btnDream").onclick = () => { sfx.tap(); openDream(); };
 $("btnZukanT").onclick = () => { sfx.tap(); openZukan(); };
@@ -333,6 +337,8 @@ function openHelp() {
       <small>ステータス評価60％＋計算パフォーマンス40％で採点。合格には3段階：✨期待枠 → 合格 → 🏆トップ合格。まずは期待枠をねらおう。</small></div></div>
     <div class="item"><span class="ie">✨</span><div class="it"><b>とくしゅのうりょく</b>
       <small>PERFECTを重ねるとスキルを習得。レッスンの伸びや審査の点数が上がる。全14種。</small></div></div>
+    <div class="item"><span class="ie">⚔️</span><div class="it"><b>実戦チャレンジ＝本物の問題</b>
+      <small>問題集の実物から出題。1問5分・週を使わない。正解すると全ステータス+4＋ファン大量。<u>審査を受けるには実戦問題の累計正解が必要</u>（1次2問→2次5問→3次10問→デビュー審査20問）。</small></div></div>
     <div class="item"><span class="ie">💎</span><div class="it"><b>引きつぎ（2周目以降）</b>
       <small>デビューするとドリームポイントがもらえる。ショップで次の子の初期値を強化できる。</small></div></div>
     <div class="item"><span class="ie">🔥</span><div class="it"><b>とっくんモード</b>
@@ -371,7 +377,7 @@ $("btnStart").onclick = () => {
     st: { vo: base, da: base, vi: base, tk: base, me: base },
     aff: { hinano: up.aff * 10, sakura: up.aff * 10, luna: up.aff * 10, rena: up.aff * 10, misaki: up.aff * 10 },
     pf: { pi: 0, frac: 0, ratio: 0, gyaku: 0, kufuu: 0 },
-    skills: [], bonds: [], bestCombo: 0, perfectLesson: 0,
+    skills: [], bonds: [], bestCombo: 0, perfectLesson: 0, jissenOK: 0, jissenDone: [],
     outfit: null, ownOutfits: [], items: { omamori: 0, note: 0 },
     auds: [], totalQ: 0, totalOK: 0, done: false,
   };
@@ -385,7 +391,11 @@ $("btnStart").onclick = () => {
 };
 
 /* ================= メイン画面 ================= */
-function nextAud() { return AUDS.find(a => a.w >= G.week); }
+function nextAud() { return AUDS[G.auds.length] || null; }
+const JISSEN_REQ = [2, 5, 10, 20];   /* 各審査の受験資格（実戦問題の累計正解数） */
+const jissenReq = () => JISSEN_REQ[Math.min(G.auds.length, 3)];
+const jissenLack = () => Math.max(0, jissenReq() - (G.jissenOK || 0));
+const audDue = a => a && a.w <= G.week;
 function statMult(key) {
   const t = TYPES[G.type];
   return (t.boost && t.boost[key]) || 1;
@@ -405,7 +415,11 @@ function renderMain() {
   const a = nextAud();
   $("mWeek").textContent = G.week;
   $("mPhase").textContent = PHASE(G.week);
-  $("mNext").innerHTML = a ? (a.w === G.week ? `🎬 本日 ${a.n}！` : `次のオーディションまで あと ${a.w - G.week} 週`) : "デビュー審査";
+  const qual = jissenLack() === 0;
+  $("mNext").innerHTML = a
+    ? (audDue(a) ? (qual ? `🎬 本日 ${a.n}！` : `⏳ ${a.n} は資格待ち`) : `次のオーディションまで あと ${a.w - G.week} 週`)
+      + `<div style="font-size:9.5px;margin-top:2px">🎯 実戦問題 正解 <b style="color:#fff">${G.jissenOK}</b>／受験資格 ${jissenReq()}問</div>`
+    : "";
   $("mName").textContent = G.name;
   const avg = STATS.reduce((s, x) => s + G.st[x.k], 0) / 5;
   $("mTitleTag").textContent = avg >= 85 ? "スーパースター" : avg >= 70 ? "センター候補" : avg >= 55 ? "注目の新人" : avg >= 35 ? "レッスン生" : "研究生";
@@ -428,10 +442,12 @@ function renderMain() {
       <span class="sv" id="sv_${s.k}">${v}</span></div>`;
   }).join("");
 
-  const isAud = a && a.w === G.week;
+  const isAud = audDue(a) && jissenLack() === 0;
   if (isAud) {
     $("mCmds").innerHTML = `<button class="cmd aud wide" data-c="aud">
-      <span class="ce">🎬</span><span><b>${a.n}</b><small>${a.sub}　／　ライバル: 玲奈</small></span></button>`;
+      <span class="ce">🎬</span><span><b>${a.n}</b><small>${a.sub}　／　ライバル: 玲奈</small></span></button>
+      <button class="cmd wide" data-c="jissen" style="background:linear-gradient(180deg,#fff8e0,#ffedb8);box-shadow:0 4px 0 #e0c46a">
+        <span class="ce">⚔️</span><span><b>実戦チャレンジ</b><small>本物の問題に挑戦（1問5分・週を使わない）　体力 −8</small></span></button>`;
   } else {
     const fx = skillFx();
     $("mCmds").innerHTML = CMDS.map(c => {
@@ -442,7 +458,11 @@ function renderMain() {
         <span class="cost" style="${low ? "color:#ff3d3d" : ""}">体力 −${cost}</span></span></button>`;
     }).join("") +
       `<button class="cmd rest" data-c="rest"><span class="ce">😴</span><span><b>休養</b><small>体力を大きく回復</small></span></button>
-       <button class="cmd talk" data-c="talk"><span class="ce">🍰</span><span><b>交流</b><small>仲間と話す・好感度アップ</small></span></button>`;
+       <button class="cmd talk" data-c="talk"><span class="ce">🍰</span><span><b>交流</b><small>仲間と話す・好感度アップ</small></span></button>` +
+      (audDue(a) && jissenLack() > 0 ? `<button class="cmd wide" style="background:#fff0f0;box-shadow:0 4px 0 #e6b9b9" data-c="jissen">
+        <span class="ce">🔒</span><span><b>${a.n} は受験資格待ち</b><small>実戦問題で あと${jissenLack()}問 正解すると受けられる（タップで挑戦）</small></span></button>`
+      : `<button class="cmd wide" data-c="jissen" style="background:linear-gradient(180deg,#fff8e0,#ffedb8);box-shadow:0 4px 0 #e0c46a">
+        <span class="ce">⚔️</span><span><b>実戦チャレンジ</b><small>本物の問題に挑戦（1問5分・週を使わない）　体力 −8</small></span></button>`);
   }
   $("mCmds").querySelectorAll(".cmd").forEach(b => b.onclick = () => doCmd(b.dataset.c));
 
@@ -481,6 +501,7 @@ function charInfo(id) {
 /* ================= コマンド ================= */
 function doCmd(c) {
   sfx.tap();
+  if (c === "jissen") return startJissen();
   if (c === "aud") return startAudition();
   if (c === "rest") return doRest();
   if (c === "talk") return openTalkSelect();
@@ -528,6 +549,76 @@ function doTalk(id) {
     c: id, t: t.t,
     ch: t.c.map(o => ({ t: o.t, fx: { aff: { [id]: o.a }, silent: true }, after: () => { toast(`💗 ${CHARS[id].n}の好感度 +${o.a}`); endWeek(); } }))
   }, true);
+}
+
+/* ================= 実戦チャレンジ（実物の問題） ================= */
+function jissenToA(p) {
+  if (String(p.ans).includes("/")) {
+    const [n, d] = p.ans.split("/").map(Number);
+    return { t: "frac", n, d };
+  }
+  return { t: "num", v: parseFloat(p.ans), unit: p.unit || "" };
+}
+function startJissen() {
+  if (typeof JISSEN === "undefined" || !JISSEN.length) return toast("実戦問題データが読み込めない");
+  if (G.stam < 8 && !confirm("体力が少ない。それでも挑戦する？")) return;
+  const pool = JISSEN.filter(p => !G.jissenDone.includes(p.id));
+  const src = pool.length ? pool : JISSEN;
+  if (!pool.length) G.jissenDone = [];
+  const p = pick(src);
+  G.stam = Math.max(0, G.stam - 8);
+  const a = jissenToA(p);
+  const q = {
+    q: p.q, a, tag: `実戦・${p.tag}${p.cat === "A" ? "（計算）" : "（一行題）"}`,
+    small: true, time: 300, genre: "jissen", lv: 5,
+    note: (a.t === "frac" ? "分数は 3/4 のように入力（約分してね）　" : "") + "じっくり考えてOK（5分）",
+  };
+  startQuiz({
+    mode: "lesson", genre: "jissen", lv: 5, total: 1, fixed: [q],
+    title: `⚔️ 実戦チャレンジ`,
+    onEnd: r => finishJissen(p, r),
+  });
+}
+function finishJissen(p, r) {
+  G.totalQ += 1; G.totalOK += r.correct;
+  const ok = r.correct === 1;
+  if (ok) {
+    G.jissenOK++; G.jissenDone.push(p.id);
+    const fx = skillFx();
+    const gains = [];
+    STATS.forEach(st => { const d = addStat(st.k, 4); if (d) gains.push([st.n, d]); });
+    const fans = Math.round(600 * (1 + fx.fan));
+    G.fans += fans;
+    G.cond = clamp(G.cond + 1, 0, 4);
+    confetti(40); sfx.clear(); save();
+    const lack = jissenLack();
+    $("resPanel").innerHTML = `
+      <div class="resHead">
+        <div style="font-size:12px;color:var(--ink2)">⚔️ 実戦チャレンジ（${p.tag}）</div>
+        <div class="resScore" style="font-size:34px">正解！</div>
+        <div class="resRank" style="background:#ff3d8b">本物の問題を倒した</div>
+      </div>
+      <div class="gains">${gains.map(g => `<div class="gain"><span>${g[0]}</span><b>+${g[1]}</b></div>`).join("")}
+        <div class="gain"><span>💗 ファン</span><b>+${fans.toLocaleString()}</b></div>
+        <div class="gain"><span>🎯 実戦問題 累計正解</span><b>${G.jissenOK}問</b></div>
+      </div>
+      <div class="smallnote">${lack > 0 ? `次の審査の受験資格まで あと <b>${lack}問</b>` : "✅ 次の審査の受験資格クリア！"}</div>
+      <button class="btn" id="resOk">つぎへ ▶</button>`;
+  } else {
+    save();
+    const m = r.misses[0];
+    $("resPanel").innerHTML = `
+      <div class="resHead">
+        <div style="font-size:12px;color:var(--ink2)">⚔️ 実戦チャレンジ（${p.tag}）</div>
+        <div class="resScore" style="font-size:34px;color:#7b8fd6">ざんねん…</div>
+        <div class="resRank" style="background:#7b8fd6">同じ問題にもう一度挑戦できる</div>
+      </div>
+      ${m ? `<div class="missBox"><div class="mt">✏️ 正解をおぼえて再挑戦しよう</div>
+        <div class="missRow"><span>答え</span><em>${MATH.ansHtml(m.a)}${m.a.unit || ""}</em></div></div>` : ""}
+      <button class="btn" id="resOk">もどる</button>`;
+  }
+  $("ovResult").classList.add("on");
+  $("resOk").onclick = () => { sfx.tap(); $("ovResult").classList.remove("on"); checkSkills(() => renderMain()); };
 }
 
 /* ================= レッスン結果 ================= */
@@ -643,11 +734,13 @@ function afterWeek() {
   /* 好感度の自然減 */
   CHAR_IDS.forEach(id => { G.aff[id] = Math.max(0, G.aff[id] - .6); });
   G.week++;
-  if (G.week > TOTAL_W) return ending();
+  if (G.week > TOTAL_W && G.auds.length >= AUDS.length) return ending();
   save();
   const a = nextAud();
-  if (a && a.w === G.week) {
+  if (audDue(a) && jissenLack() === 0 && a.w === G.week) {
     showEvent({ c: "misaki", t: `「いよいよ明日は『${a.n}』。\n……${esc(G.name)}ちゃん、いまのあなたなら大丈夫。行ってらっしゃい」`, ch: [{ t: "ステージへ", fx: { cond: 1 }, after: () => renderMain() }] });
+  } else if (audDue(a) && jissenLack() > 0 && a.w === G.week) {
+    showEvent({ c: "misaki", t: `「『${a.n}』の受験には、実戦問題の正解が あと${jissenLack()}問 必要。\n本物の問題で力を証明してからステージに立とう。\n⚔️実戦チャレンジで挑戦できるよ」`, ch: [{ t: "わかった", fx: {}, after: () => renderMain() }] });
   } else renderMain();
 }
 
@@ -729,9 +822,13 @@ function drawInput() {
 }
 function nextQ() {
   if (Q.idx >= Q.total) return endQuiz();
-  let q, tries = 0;
-  do { q = MATH.gen(Q.mode === "aud" ? pick(Q.lv >= 4 ? ["pi", "frac", "ratio", "gyaku", "kufuu", "bun", "bun"] : ["pi", "frac", "ratio", "gyaku", "kufuu"]) : Q.genre, Q.lv); tries++; }
-  while (q.q === Q.lastQ && tries < 8);
+  let q;
+  if (Q.fixed) { q = Q.fixed[Q.idx]; }
+  else {
+    let tries = 0;
+    do { q = MATH.gen(Q.mode === "aud" ? pick(Q.lv >= 4 ? ["pi", "frac", "ratio", "gyaku", "kufuu", "bun", "bun"] : ["pi", "frac", "ratio", "gyaku", "kufuu"]) : Q.genre, Q.lv); tries++; }
+    while (q.q === Q.lastQ && tries < 8);
+  }
   Q.lastQ = q.q;
   Q.cur = q; Q.input = "";
   $("qNo").textContent = Q.idx + 1;
