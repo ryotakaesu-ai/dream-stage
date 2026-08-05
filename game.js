@@ -313,6 +313,7 @@ $("btnNew").onclick = () => { sfx.tap(); if (DB.run && !confirm("いまのアイ
 $("btnCont").onclick = () => {
   sfx.tap(); G = DB.run;
   G.jissenOK = G.jissenOK || 0; G.jissenDone = G.jissenDone || [];
+  if (G.normaWeek === undefined) { G.normaWeek = G.week; G.normaA = false; G.normaB = false; G.normaPick = {}; }
   renderMain();
 };
 $("btnDrill").onclick = () => { sfx.tap(); openDrill(); };
@@ -337,6 +338,8 @@ function openHelp() {
       <small>ステータス評価60％＋計算パフォーマンス40％で採点。合格には3段階：✨期待枠 → 合格 → 🏆トップ合格。まずは期待枠をねらおう。</small></div></div>
     <div class="item"><span class="ie">✨</span><div class="it"><b>とくしゅのうりょく</b>
       <small>PERFECTを重ねるとスキルを習得。レッスンの伸びや審査の点数が上がる。全14種。</small></div></div>
+    <div class="item"><span class="ie">📘</span><div class="it"><b>今週の課題（毎週の必修）</b>
+      <small>毎週のはじめに「計算1問＋共通問題1問」を解くまで、レッスンも交流も審査もロック。正解するまで同じ問題に何度でも挑戦できる（休養だけはいつでもOK）。</small></div></div>
     <div class="item"><span class="ie">⚔️</span><div class="it"><b>実戦チャレンジ＝本物の問題</b>
       <small>問題集の実物から出題。1問5分・週を使わない。正解すると全ステータス+4＋ファン大量。<u>審査を受けるには実戦問題の累計正解が必要</u>（1次2問→2次5問→3次10問→デビュー審査20問）。</small></div></div>
     <div class="item"><span class="ie">💎</span><div class="it"><b>引きつぎ（2周目以降）</b>
@@ -378,6 +381,7 @@ $("btnStart").onclick = () => {
     aff: { hinano: up.aff * 10, sakura: up.aff * 10, luna: up.aff * 10, rena: up.aff * 10, misaki: up.aff * 10 },
     pf: { pi: 0, frac: 0, ratio: 0, gyaku: 0, kufuu: 0 },
     skills: [], bonds: [], bestCombo: 0, perfectLesson: 0, jissenOK: 0, jissenDone: [],
+    normaWeek: 1, normaA: false, normaB: false, normaPick: {},
     outfit: null, ownOutfits: [], items: { omamori: 0, note: 0 },
     auds: [], totalQ: 0, totalOK: 0, done: false,
   };
@@ -396,6 +400,7 @@ const JISSEN_REQ = [2, 5, 10, 20];   /* 各審査の受験資格（実戦問題�
 const jissenReq = () => JISSEN_REQ[Math.min(G.auds.length, 3)];
 const jissenLack = () => Math.max(0, jissenReq() - (G.jissenOK || 0));
 const audDue = a => a && a.w <= G.week;
+const normaPending = () => !(G.normaA && G.normaB);
 function statMult(key) {
   const t = TYPES[G.type];
   return (t.boost && t.boost[key]) || 1;
@@ -442,7 +447,16 @@ function renderMain() {
       <span class="sv" id="sv_${s.k}">${v}</span></div>`;
   }).join("");
 
-  const isAud = audDue(a) && jissenLack() === 0;
+  const isAud = audDue(a) && jissenLack() === 0 && !normaPending();
+  const locked = normaPending();
+  const normaHtml = locked ? `
+    <div class="cmd wide" style="background:linear-gradient(180deg,#e8f4ff,#d6ebff);box-shadow:0 4px 0 #a9c9e8;pointer-events:none">
+      <span class="ce">📘</span><span><b>今週の課題（クリアするまで他の行動はロック）</b>
+      <small>本物の問題を解いて、今週の練習をはじめよう</small></span></div>
+    <button class="cmd" data-c="normaA" style="${G.normaA ? "opacity:.55" : "background:#fffbe8;box-shadow:0 4px 0 #e0d08a"}" ${G.normaA ? "disabled" : ""}>
+      <span class="ce">${G.normaA ? "✅" : "🧮"}</span><span><b>計算</b><small>${G.normaA ? "クリア！" : "計算ドリルから1問（5分）"}</small></span></button>
+    <button class="cmd" data-c="normaB" style="${G.normaB ? "opacity:.55" : "background:#fff0f5;box-shadow:0 4px 0 #e0a9c2"}" ${G.normaB ? "disabled" : ""}>
+      <span class="ce">${G.normaB ? "✅" : "📖"}</span><span><b>共通問題</b><small>${G.normaB ? "クリア！" : "問題集の共通問題から1問（5分）"}</small></span></button>` : "";
   if (isAud) {
     $("mCmds").innerHTML = `<button class="cmd aud wide" data-c="aud">
       <span class="ce">🎬</span><span><b>${a.n}</b><small>${a.sub}　／　ライバル: 玲奈</small></span></button>
@@ -450,18 +464,19 @@ function renderMain() {
         <span class="ce">⚔️</span><span><b>実戦チャレンジ</b><small>本物の問題に挑戦（1問5分・週を使わない）　体力 −8</small></span></button>`;
   } else {
     const fx = skillFx();
-    $("mCmds").innerHTML = CMDS.map(c => {
+    const dis = locked ? 'style="opacity:.45;pointer-events:none"' : "";
+    $("mCmds").innerHTML = normaHtml + CMDS.map(c => {
       const cost = Math.max(6, c.st + fx.st);
       const low = G.stam < cost;
-      return `<button class="cmd" data-c="${c.id}">
+      return `<button class="cmd" data-c="${c.id}" ${dis}>
         <span class="ce">${c.e}</span><span><b>${c.n}レッスン</b><small>${c.s}</small>
         <span class="cost" style="${low ? "color:#ff3d3d" : ""}">体力 −${cost}</span></span></button>`;
     }).join("") +
       `<button class="cmd rest" data-c="rest"><span class="ce">😴</span><span><b>休養</b><small>体力を大きく回復</small></span></button>
-       <button class="cmd talk" data-c="talk"><span class="ce">🍰</span><span><b>交流</b><small>仲間と話す・好感度アップ</small></span></button>` +
+       <button class="cmd talk" data-c="talk" ${dis}><span class="ce">🍰</span><span><b>交流</b><small>仲間と話す・好感度アップ</small></span></button>` +
       (audDue(a) && jissenLack() > 0 ? `<button class="cmd wide" style="background:#fff0f0;box-shadow:0 4px 0 #e6b9b9" data-c="jissen">
         <span class="ce">🔒</span><span><b>${a.n} は受験資格待ち</b><small>実戦問題で あと${jissenLack()}問 正解すると受けられる（タップで挑戦）</small></span></button>`
-      : `<button class="cmd wide" data-c="jissen" style="background:linear-gradient(180deg,#fff8e0,#ffedb8);box-shadow:0 4px 0 #e0c46a">
+      : locked ? "" : `<button class="cmd wide" data-c="jissen" style="background:linear-gradient(180deg,#fff8e0,#ffedb8);box-shadow:0 4px 0 #e0c46a">
         <span class="ce">⚔️</span><span><b>実戦チャレンジ</b><small>本物の問題に挑戦（1問5分・週を使わない）　体力 −8</small></span></button>`);
   }
   $("mCmds").querySelectorAll(".cmd").forEach(b => b.onclick = () => doCmd(b.dataset.c));
@@ -501,6 +516,8 @@ function charInfo(id) {
 /* ================= コマンド ================= */
 function doCmd(c) {
   sfx.tap();
+  if (c === "normaA") return startNorma("A");
+  if (c === "normaB") return startNorma("B");
   if (c === "jissen") return startJissen();
   if (c === "aud") return startAudition();
   if (c === "rest") return doRest();
@@ -558,6 +575,70 @@ function jissenToA(p) {
     return { t: "frac", n, d };
   }
   return { t: "num", v: parseFloat(p.ans), unit: p.unit || "" };
+}
+function startNorma(cat) {
+  if (typeof JISSEN === "undefined" || !JISSEN.length) return toast("問題データが読み込めない");
+  G.normaPick = G.normaPick || {};
+  let p = JISSEN.find(x => x.id === G.normaPick[cat]);
+  if (!p) {
+    const pool = JISSEN.filter(x => x.cat === cat && !G.jissenDone.includes(x.id));
+    const src = pool.length ? pool : JISSEN.filter(x => x.cat === cat);
+    p = pick(src);
+    G.normaPick[cat] = p.id; save();
+  }
+  const a = jissenToA(p);
+  const q = {
+    q: p.q, a, tag: `今週の課題・${p.tag}`, small: true, time: 300, genre: "jissen", lv: 5,
+    note: (a.t === "frac" ? "分数は 3/4 のように入力（約分してね）　" : "") + "じっくり考えてOK（5分）",
+  };
+  startQuiz({
+    mode: "lesson", genre: "jissen", lv: 5, total: 1, fixed: [q],
+    title: cat === "A" ? "📘 今週の課題（計算）" : "📘 今週の課題（共通問題）",
+    onEnd: r => finishNorma(cat, p, r),
+  });
+}
+function finishNorma(cat, p, r) {
+  G.totalQ += 1; G.totalOK += r.correct;
+  const ok = r.correct === 1;
+  if (ok) {
+    if (cat === "A") G.normaA = true; else G.normaB = true;
+    G.normaPick[cat] = null;
+    G.jissenOK++; G.jissenDone.push(p.id);
+    const gains = [];
+    STATS.forEach(st => { const d = addStat(st.k, 2); if (d) gains.push([st.n, d]); });
+    G.fans += 300;
+    confetti(24); sfx.clear(); save();
+    const both = G.normaA && G.normaB;
+    $("resPanel").innerHTML = `
+      <div class="resHead">
+        <div style="font-size:12px;color:var(--ink2)">📘 今週の課題（${cat === "A" ? "計算" : "共通問題"}）</div>
+        <div class="resScore" style="font-size:34px">クリア！</div>
+        <div class="resRank" style="background:${both ? "#ff3d8b" : "#3fbf7f"}">${both ? "今週の課題 完了！ 行動が解放された" : "あと1つで今週の課題クリア"}</div>
+      </div>
+      <div class="gains">${gains.map(g => `<div class="gain"><span>${g[0]}</span><b>+${g[1]}</b></div>`).join("")}
+        <div class="gain"><span>💗 ファン</span><b>+300</b></div>
+        <div class="gain"><span>🎯 実戦問題 累計正解</span><b>${G.jissenOK}問</b></div>
+      </div>
+      <button class="btn" id="resOk">つぎへ ▶</button>`;
+  } else {
+    save();
+    const m = r.misses[0];
+    $("resPanel").innerHTML = `
+      <div class="resHead">
+        <div style="font-size:12px;color:var(--ink2)">📘 今週の課題（${cat === "A" ? "計算" : "共通問題"}）</div>
+        <div class="resScore" style="font-size:34px;color:#7b8fd6">おしい…</div>
+        <div class="resRank" style="background:#7b8fd6">正解するまで同じ問題に挑戦できる</div>
+      </div>
+      ${m ? `<div class="missBox"><div class="mt">✏️ 正解をおぼえて、もう一度！</div>
+        <div class="missRow"><span>答え</span><em>${MATH.ansHtml(m.a)}${m.a.unit || ""}</em></div></div>` : ""}
+      <button class="btn" id="resOk">もう一度挑戦</button>`;
+  }
+  $("ovResult").classList.add("on");
+  $("resOk").onclick = () => {
+    sfx.tap(); $("ovResult").classList.remove("on");
+    if (!ok) return startNorma(cat);
+    checkSkills(() => renderMain());
+  };
 }
 function startJissen() {
   if (typeof JISSEN === "undefined" || !JISSEN.length) return toast("実戦問題データが読み込めない");
@@ -734,6 +815,7 @@ function afterWeek() {
   /* 好感度の自然減 */
   CHAR_IDS.forEach(id => { G.aff[id] = Math.max(0, G.aff[id] - .6); });
   G.week++;
+  G.normaWeek = G.week; G.normaA = false; G.normaB = false; G.normaPick = {};
   if (G.week > TOTAL_W && G.auds.length >= AUDS.length) return ending();
   save();
   const a = nextAud();
